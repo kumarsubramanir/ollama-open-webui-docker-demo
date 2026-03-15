@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tic‑Tac‑Toe</title>
+    <link rel="stylesheet" href="index.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Tic‑Tac‑Toe</h1>
+      <div class="status" id="status">
+        <span id="statusMessage">Press Start to begin</span>
+        <span class="timer" id="timer"></span>
+      </div>
+
+      <div class="controls">
+        <button id="start" type="button">Start</button>
+        <button id="share" type="button">Share</button>
+      </div>
+
+      <div class="board" id="board">
+        <button class="cell" data-index="0" aria-label="Cell 1"></button>
+        <button class="cell" data-index="1" aria-label="Cell 2"></button>
+        <button class="cell" data-index="2" aria-label="Cell 3"></button>
+        <button class="cell" data-index="3" aria-label="Cell 4"></button>
+        <button class="cell" data-index="4" aria-label="Cell 5"></button>
+        <button class="cell" data-index="5" aria-label="Cell 6"></button>
+        <button class="cell" data-index="6" aria-label="Cell 7"></button>
+        <button class="cell" data-index="7" aria-label="Cell 8"></button>
+        <button class="cell" data-index="8" aria-label="Cell 9"></button>
+      </div>
+    </main>
+
+    <div id="confetti" aria-hidden="true"></div>
+
+    <script>
+      const statusEl = document.getElementById("status");
+      const statusMessageEl = document.getElementById("statusMessage");
+      const timerEl = document.getElementById("timer");
+      const boardEl = document.getElementById("board");
+      const startBtn = document.getElementById("start");
+
+      const winningCombos = [
+        [0, 1, 2],
+        [3, 4, 5],
+        [6, 7, 8],
+        [0, 3, 6],
+        [1, 4, 7],
+        [2, 5, 8],
+        [0, 4, 8],
+        [2, 4, 6],
+      ];
+
+      let board = Array(9).fill(null);
+      let currentPlayer = "X";
+      let gameOver = false;
+      let gameStarted = false;
+
+      const MOVE_TIME_SECONDS = 8;
+      let moveTimer = null;
+      let timeLeft = MOVE_TIME_SECONDS;
+
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+      function playTone(frequency, duration = 0.08, type = "sine") {
+        const oscillator = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        oscillator.type = type;
+        oscillator.frequency.value = frequency;
+        oscillator.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        gain.gain.setValueAtTime(0, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.2, audioCtx.currentTime + 0.01);
+        gain.gain.exponentialRampToValueAtTime(
+          0.001,
+          audioCtx.currentTime + duration,
+        );
+
+        oscillator.start();
+        oscillator.stop(audioCtx.currentTime + duration);
+      }
+
+      function playClickSound() {
+        playTone(520, 0.08);
+      }
+
+      function playWinSound() {
+        playTone(660, 0.14);
+        setTimeout(() => playTone(880, 0.14), 140);
+        setTimeout(() => playTone(760, 0.16), 300);
+      }
+
+      function playDrawSound() {
+        playTone(360, 0.18, "triangle");
+      }
+
+      function showConfetti() {
+        const container = document.getElementById("confetti");
+        const colors = [
+          "#ef4444",
+          "#f97316",
+          "#f59e0b",
+          "#10b981",
+          "#3b82f6",
+          "#8b5cf6",
+        ];
+        const count = 24;
+
+        for (let i = 0; i < count; i++) {
+          const piece = document.createElement("div");
+          piece.className = "confetti-piece";
+          piece.style.background = colors[i % colors.length];
+          piece.style.left = `${Math.random() * 100}%`;
+          piece.style.top = `${-20 - Math.random() * 40}px`;
+          piece.style.transform = `rotate(${Math.random() * 360}deg)`;
+          piece.style.animationDelay = `${Math.random() * 0.5}s`;
+          piece.style.animationDuration = `${1 + Math.random() * 0.8}s`;
+          container.appendChild(piece);
+
+          piece.addEventListener("animationend", () => {
+            piece.remove();
+          });
+        }
+      }
+
+      function updateTimerDisplay() {
+        timerEl.textContent = ` — ${timeLeft}s`;
+      }
+
+      function stopTimer() {
+        if (moveTimer) {
+          clearInterval(moveTimer);
+          moveTimer = null;
+        }
+      }
+
+      function startTimer() {
+        stopTimer();
+        timeLeft = MOVE_TIME_SECONDS;
+        updateTimerDisplay();
+
+        moveTimer = setInterval(() => {
+          timeLeft -= 1;
+          if (timeLeft <= 0) {
+            stopTimer();
+            const winner = currentPlayer === "X" ? "O" : "X";
+            gameOver = true;
+            statusMessageEl.textContent = `Time's up! Player ${winner} wins!`;
+            playWinSound();
+            showConfetti();
+            timerEl.textContent = "";
+            setTimeout(resetAfterGame, 2200);
+            return;
+          }
+          updateTimerDisplay();
+        }, 1000);
+      }
+
+      function render() {
+        board.forEach((value, idx) => {
+          const cell = boardEl.querySelector(`.cell[data-index="${idx}"]`);
+          cell.textContent = value || "";
+          cell.disabled = !!value || gameOver || !gameStarted;
+
+          cell.classList.toggle("player-x", value === "X");
+          cell.classList.toggle("player-o", value === "O");
+        });
+
+        if (gameOver) {
+          stopTimer();
+          const winner = getWinner();
+          if (winner) {
+            statusMessageEl.textContent = `Player ${winner} wins!`;
+          } else {
+            statusMessageEl.textContent = "It’s a draw!";
+          }
+          timerEl.textContent = "";
+        } else if (!gameStarted) {
+          statusMessageEl.textContent = "Press Start to begin";
+          timerEl.textContent = "";
+        } else {
+          statusMessageEl.textContent = `Player ${currentPlayer}'s turn`;
+          startTimer();
+        }
+      }
+
+      function getWinner() {
+        for (const combo of winningCombos) {
+          const [a, b, c] = combo;
+          if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+            return board[a];
+          }
+        }
+        return null;
+      }
+
+      function isDraw() {
+        return board.every((cell) => cell !== null) && !getWinner();
+      }
+
+      function handleCellClick(cell) {
+        if (gameOver) return;
+
+        const idx = Number(cell.dataset.index);
+        if (board[idx]) return;
+
+        board[idx] = currentPlayer;
+        playClickSound();
+
+        const winner = getWinner();
+
+        if (winner || isDraw()) {
+          gameOver = true;
+          if (winner) {
+            playWinSound();
+            showConfetti();
+          } else {
+            playDrawSound();
+          }
+          setTimeout(resetAfterGame, 2200);
+        } else {
+          currentPlayer = currentPlayer === "X" ? "O" : "X";
+        }
+
+        render();
+      }
+
+      function startGame() {
+        stopTimer();
+        timeLeft = MOVE_TIME_SECONDS;
+
+        gameStarted = true;
+        gameOver = false;
+        board = Array(9).fill(null);
+        currentPlayer = "X";
+        render();
+        startBtn.textContent = "Restart";
+      }
+
+      function shareGame() {
+        const url = window.location.href;
+        const title = "Tic-Tac-Toe Game";
+        const text = "Check out this fun Tic-Tac-Toe game!";
+
+        if (navigator.share) {
+          navigator
+            .share({
+              title: title,
+              text: text,
+              url: url,
+            })
+            .catch(() => {
+              // Fallback to clipboard if share fails
+              fallbackShare(url, text);
+            });
+        } else {
+          fallbackShare(url, text);
+        }
+      }
+
+      function fallbackShare(url, text) {
+        const message = text + " " + url;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard
+            .writeText(message)
+            .then(() => {
+              alert(
+                "Game link copied to clipboard! Share it via email, WhatsApp, or Telegram.",
+              );
+            })
+            .catch(() => {
+              alert("Share this link: " + url);
+            });
+        } else {
+          alert("Share this link: " + url);
+        }
+      }
+
+      function restartGame() {
+        if (!gameStarted) return;
+        resetAfterGame();
+      }
+
+      function resetAfterGame() {
+        stopTimer();
+        gameStarted = false;
+        gameOver = false;
+        board = Array(9).fill(null);
+        currentPlayer = "X";
+        startBtn.textContent = "Start";
+        statusMessageEl.textContent = "Press Start to begin";
+        timerEl.textContent = "";
+        render();
+      }
+
+      boardEl.addEventListener("click", (event) => {
+        const target = event.target;
+        if (!target.classList.contains("cell")) return;
+        if (!gameStarted || gameOver) return;
+        handleCellClick(target);
+      });
+
+      startBtn.addEventListener("click", () => {
+        if (!gameStarted) {
+          startGame();
+        } else {
+          restartGame();
+        }
+      });
+
+      document.getElementById("share").addEventListener("click", shareGame);
+
+      render();
+    </script>
+  </body>
+</html>
